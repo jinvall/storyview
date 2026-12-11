@@ -1,0 +1,6 @@
+{
+  "name": "StoryForge",
+  "description": "AI storyboard, image, and video production studio for transforming stories and screenplays into visual productions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

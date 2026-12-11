@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">StoryForge</string>
+    <string name="studio_tagline">AI Storyboard, Image &amp; Video Studio</string>
+    <string name="cd_studio_hero">StoryForge studio production showcase</string>
+    <string name="auth_heading">Sign in to your production studio</string>
+    <string name="auth_subhead">Keep stories, character references, and storyboards backed up with Google Sign-In and Firebase.</string>
+    <string name="auth_feat_narrative">Narrative breakdown into scenes, props, and shot lists</string>
+    <string name="auth_feat_consistency">Character &amp; location visual reference continuity</string>
+    <string name="auth_feat_timeline">Audio narration, animatic motion, and MP4 compilation</string>
+    <string name="auth_feat_sync">Encrypted provider vault &amp; Firestore project sync</string>
+    <string name="auth_google_button">Sign in with Google</string>
+    <string name="auth_checking">Checking studio session…</string>
+    <string name="auth_signing_in">Signing in…</string>
+    <string name="auth_privacy_note">Local projects and API keys never leave your device unless cloud sync is enabled.</string>
+    <string name="empty_storyboard_cd">Empty storyboard studio artwork</string>
+</resources>

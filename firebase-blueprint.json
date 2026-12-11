@@ -1,0 +1,163 @@
+{
+  "entities": {
+    "StoryProjectSync": {
+      "title": "StoryProjectSync",
+      "description": "Cloud-synced StoryForge production project metadata and narrative core.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Authenticated Google user UID." },
+        "title": { "type": "string", "description": "Project title." },
+        "synopsis": { "type": "string", "description": "Short project logline or synopsis." },
+        "rawStoryText": { "type": "string", "description": "Original story or screenplay text." },
+        "creativeDirection": { "type": "string", "description": "Additional creative direction notes." },
+        "genre": { "type": "string", "description": "Story genre." },
+        "audience": { "type": "string", "description": "Target audience." },
+        "visualStyle": { "type": "string", "description": "Selected visual style key." },
+        "aspectRatio": { "type": "string", "description": "Selected aspect ratio key." },
+        "targetDurationSec": { "type": "integer", "description": "Target runtime in seconds." },
+        "frameGranularity": { "type": "integer", "description": "Frames-per-scene granularity level (1-10)." },
+        "scenesCount": { "type": "integer", "description": "Total scene count." },
+        "framesCount": { "type": "integer", "description": "Total frame count." },
+        "timelineChronology": { "type": "string", "description": "AI-extracted timeline chronology." },
+        "continuityNotes": { "type": "string", "description": "AI-extracted continuity notes." },
+        "directorNotes": { "type": "string", "description": "AI creative director summary." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp on creation." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp on update." }
+      },
+      "required": [
+        "userId", "title", "synopsis", "rawStoryText", "creativeDirection",
+        "genre", "audience", "visualStyle", "aspectRatio",
+        "targetDurationSec", "frameGranularity", "scenesCount", "framesCount",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "StorySceneSync": {
+      "title": "StorySceneSync",
+      "description": "Cloud-synced scene belonging to a StoryForge project.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "orderIndex": { "type": "integer" },
+        "sceneNumber": { "type": "integer" },
+        "title": { "type": "string" },
+        "summary": { "type": "string" },
+        "locationName": { "type": "string" },
+        "timeOfDay": { "type": "string" },
+        "emotionalTone": { "type": "string" },
+        "transitionToNext": { "type": "string" },
+        "soundNotes": { "type": "string" },
+        "durationEstimateSec": { "type": "integer" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "projectId", "orderIndex", "sceneNumber", "title",
+        "summary", "locationName", "timeOfDay", "emotionalTone",
+        "transitionToNext", "soundNotes", "durationEstimateSec",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "StoryboardFrameSync": {
+      "title": "StoryboardFrameSync",
+      "description": "Cloud-synced storyboard frame metadata.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "sceneId": { "type": "string" },
+        "frameNumber": { "type": "integer" },
+        "orderIndex": { "type": "integer" },
+        "shotTitle": { "type": "string" },
+        "shotDescription": { "type": "string" },
+        "dialogue": { "type": "string" },
+        "cameraAngle": { "type": "string" },
+        "cameraMovement": { "type": "string" },
+        "shotType": { "type": "string" },
+        "lighting": { "type": "string" },
+        "composition": { "type": "string" },
+        "imagePrompt": { "type": "string" },
+        "videoPrompt": { "type": "string" },
+        "durationSec": { "type": "integer" },
+        "imageApproved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "projectId", "sceneId", "frameNumber", "orderIndex",
+        "shotTitle", "shotDescription", "dialogue", "cameraAngle",
+        "cameraMovement", "shotType", "lighting", "composition",
+        "imagePrompt", "videoPrompt", "durationSec", "imageApproved",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "CharacterProfileSync": {
+      "title": "CharacterProfileSync",
+      "description": "Cloud-synced persistent character profile.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "name": { "type": "string" },
+        "appearance": { "type": "string" },
+        "ageRange": { "type": "string" },
+        "clothing": { "type": "string" },
+        "personality": { "type": "string" },
+        "relationships": { "type": "string" },
+        "approved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "projectId", "name", "appearance", "ageRange",
+        "clothing", "personality", "relationships", "approved",
+        "createdAt", "updatedAt"
+      ]
+    },
+    "LocationProfileSync": {
+      "title": "LocationProfileSync",
+      "description": "Cloud-synced persistent location profile.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "projectId": { "type": "string" },
+        "name": { "type": "string" },
+        "architecture": { "type": "string" },
+        "weather": { "type": "string" },
+        "lighting": { "type": "string" },
+        "timeOfDay": { "type": "string" },
+        "recurringDetails": { "type": "string" },
+        "approved": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId", "projectId", "name", "architecture", "weather",
+        "lighting", "timeOfDay", "recurringDetails", "approved",
+        "createdAt", "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/StoryProjectSync" },
+      "description": "User-owned StoryForge projects."
+    },
+    "/users/{userId}/projects/{projectId}/scenes/{sceneId}": {
+      "schema": { "$ref": "#/entities/StorySceneSync" },
+      "description": "Scenes within a user-owned StoryForge project."
+    },
+    "/users/{userId}/projects/{projectId}/frames/{frameId}": {
+      "schema": { "$ref": "#/entities/StoryboardFrameSync" },
+      "description": "Storyboard frames within a user-owned StoryForge project."
+    },
+    "/users/{userId}/projects/{projectId}/characters/{characterId}": {
+      "schema": { "$ref": "#/entities/CharacterProfileSync" },
+      "description": "Character profiles within a user-owned StoryForge project."
+    },
+    "/users/{userId}/projects/{projectId}/locations/{locationId}": {
+      "schema": { "$ref": "#/entities/LocationProfileSync" },
+      "description": "Location profiles within a user-owned StoryForge project."
+    }
+  }
+}
