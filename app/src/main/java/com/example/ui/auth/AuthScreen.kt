@@ -60,6 +60,9 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
+import androidx.credentials.exceptions.GetCredentialUnsupportedException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -74,8 +77,10 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "Auth"
+private const val AUTO_SIGN_IN_TIMEOUT_MS = 2_500L
 
 private tailrec fun Context?.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -116,7 +121,10 @@ fun attemptAutoSignIn(
 
     scope.launch {
         try {
-            val cred = credentialManager.getCredential(activity, request).credential
+            val response = withTimeoutOrNull(AUTO_SIGN_IN_TIMEOUT_MS) {
+                credentialManager.getCredential(activity, request)
+            }
+            val cred = response?.credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
@@ -138,7 +146,7 @@ fun onGoogleSignInClicked(
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
-    onAuthCancelled: () -> Unit = {}
+    onAuthCancelled: (String?) -> Unit = {}
 ) {
     val activity = context.findActivity() ?: run {
         onAuthError("Unable to launch Google Sign-In without an Activity context.")
@@ -167,7 +175,24 @@ fun onGoogleSignInClicked(
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w(TAG, "Google Sign-In cancelled or dismissed: ${e.message}", e)
-            onAuthCancelled()
+            onAuthCancelled(
+                "Google Sign-In did not complete. Make sure a Google account is signed in on this device/emulator, and for local builds ensure your debug keystore SHA-1 matches Firebase."
+            )
+        } catch (e: NoCredentialException) {
+            Log.w(TAG, "No Google credentials available: ${e.message}", e)
+            onAuthError(
+                "No Google account credential available on this device/emulator. Sign into a Google account in Settings (on an emulator with Google Play Services) and check your Firebase SHA-1 fingerprint."
+            )
+        } catch (e: GetCredentialProviderConfigurationException) {
+            Log.e(TAG, "Credential provider configuration error", e)
+            onAuthError(
+                "Google Sign-In provider is unavailable on this device/emulator. Verify Google Play Services is installed and up to date."
+            )
+        } catch (e: GetCredentialUnsupportedException) {
+            Log.e(TAG, "Credential Manager unsupported on device", e)
+            onAuthError(
+                "Credential Manager is unsupported on this device/emulator image. Use an emulator image with Google Play Services."
+            )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -339,6 +364,7 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
 
                         Button(
                             onClick = {
+                                checkingSession = false
                                 errorMessage = null
                                 isLoading = true
                                 onGoogleSignInClicked(
@@ -353,12 +379,15 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                                         errorMessage = msg
                                     },
                                     scope = scope,
-                                    onAuthCancelled = {
+                                    onAuthCancelled = { msg ->
                                         isLoading = false
+                                        if (!msg.isNullOrBlank()) {
+                                            errorMessage = msg
+                                        }
                                     }
                                 )
                             },
-                            enabled = !isLoading && !checkingSession,
+                            enabled = !isLoading,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MaterialTheme.colorScheme.primary,
                                 contentColor = MaterialTheme.colorScheme.onPrimary
@@ -368,17 +397,14 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                                 .height(52.dp)
                                 .testTag("google_sign_in_button")
                         ) {
-                            if (isLoading || checkingSession) {
+                            if (isLoading) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(22.dp),
                                     color = MaterialTheme.colorScheme.onPrimary,
                                     strokeWidth = 2.dp
                                 )
                                 Spacer(Modifier.width(10.dp))
-                                Text(
-                                    text = if (checkingSession) stringResource(R.string.auth_checking)
-                                    else stringResource(R.string.auth_signing_in)
-                                )
+                                Text(text = stringResource(R.string.auth_signing_in))
                             } else {
                                 Text(
                                     text = stringResource(R.string.auth_google_button),
@@ -386,6 +412,16 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
+                        }
+
+                        if (checkingSession && !isLoading) {
+                            Text(
+                                text = stringResource(R.string.auth_checking),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            )
                         }
 
                         Text(
