@@ -3,7 +3,10 @@ package com.example.ui.auth
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Log
+import java.security.MessageDigest
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -55,11 +58,13 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialCustomException
 import androidx.credentials.exceptions.GetCredentialProviderConfigurationException
 import androidx.credentials.exceptions.GetCredentialUnsupportedException
 import androidx.credentials.exceptions.NoCredentialException
@@ -140,6 +145,43 @@ fun attemptAutoSignIn(
     }
 }
 
+private fun formatSigningDiagnostics(context: Context): String {
+    val pkg = context.packageName
+    val certs = runCatching {
+        val pm = context.packageManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val info = pm.getPackageInfo(pkg, PackageManager.GET_SIGNING_CERTIFICATES)
+            val signingInfo = info.signingInfo
+            if (signingInfo == null) emptyList()
+            else if (signingInfo.hasMultipleSigners()) signingInfo.apkContentsSigners.toList()
+            else signingInfo.signingCertificateHistory.toList()
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageInfo(pkg, PackageManager.GET_SIGNATURES).signatures?.toList().orEmpty()
+        }
+    }.getOrDefault(emptyList())
+
+    val sha1 = certs.firstOrNull()?.let { cert ->
+        runCatching {
+            MessageDigest.getInstance("SHA-1").digest(cert.toByteArray())
+                .joinToString(":") { "%02X".format(it) }
+        }.getOrNull()
+    } ?: "Unavailable"
+
+    val sha256 = certs.firstOrNull()?.let { cert ->
+        runCatching {
+            MessageDigest.getInstance("SHA-256").digest(cert.toByteArray())
+                .joinToString(":") { "%02X".format(it) }
+        }.getOrNull()
+    } ?: "Unavailable"
+
+    val webClientSuffix = runCatching {
+        context.getString(R.string.default_web_client_id).take(18) + "…"
+    }.getOrElse { "MISSING" }
+
+    return "Package: $pkg\nRuntime SHA-1: $sha1\nRuntime SHA-256: $sha256\nWeb Client ID: $webClientSuffix"
+}
+
 fun onGoogleSignInClicked(
     context: Context,
     credentialManager: CredentialManager,
@@ -171,33 +213,42 @@ fun onGoogleSignInClicked(
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
                 onAuthSuccess()
             } else {
-                onAuthError("Unexpected credential type returned.")
+                onAuthError("Unexpected credential type returned: ${cred.type}")
             }
         } catch (e: GetCredentialCancellationException) {
             Log.w(TAG, "Google Sign-In cancelled or dismissed: ${e.message}", e)
+            val diag = formatSigningDiagnostics(context)
             onAuthCancelled(
-                "Google Sign-In did not complete. Make sure a Google account is signed in on this device/emulator, and for local builds ensure your debug keystore SHA-1 matches Firebase."
+                "Google Sign-In did not complete.\nDetail: ${e.message ?: "Cancelled"}\n$diag"
             )
         } catch (e: NoCredentialException) {
             Log.w(TAG, "No Google credentials available: ${e.message}", e)
+            val diag = formatSigningDiagnostics(context)
             onAuthError(
-                "No Google account credential available on this device/emulator. Sign into a Google account in Settings (on an emulator with Google Play Services) and check your Firebase SHA-1 fingerprint."
+                "No Google account credential available. Ensure a Google account is signed in on this device/emulator (with Play Services) and the APK fingerprints below match Firebase.\nDetail: ${e.message ?: e::class.java.simpleName}\n$diag"
             )
         } catch (e: GetCredentialProviderConfigurationException) {
             Log.e(TAG, "Credential provider configuration error", e)
             onAuthError(
-                "Google Sign-In provider is unavailable on this device/emulator. Verify Google Play Services is installed and up to date."
+                "Google Sign-In provider is unavailable on this device/emulator (${e.message ?: "check Google Play Services"})."
             )
         } catch (e: GetCredentialUnsupportedException) {
             Log.e(TAG, "Credential Manager unsupported on device", e)
             onAuthError(
-                "Credential Manager is unsupported on this device/emulator image. Use an emulator image with Google Play Services."
+                "Credential Manager is unsupported on this device/emulator image (${e.message ?: "use a Google Play image"})."
+            )
+        } catch (e: GetCredentialCustomException) {
+            Log.e(TAG, "Custom credential error: ${e.type} - ${e.errorMessage}", e)
+            val diag = formatSigningDiagnostics(context)
+            onAuthError(
+                "Credential error (${e.type}): ${e.errorMessage ?: e.localizedMessage ?: "Unknown"}\n$diag"
             )
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.e(TAG, "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Sign in failed.")
+            val diag = formatSigningDiagnostics(context)
+            onAuthError("${e::class.java.simpleName}: ${e.localizedMessage ?: "Sign in failed."}\n$diag")
         }
     }
 }
@@ -351,12 +402,14 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                                 shape = MaterialTheme.shapes.small,
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(
-                                    text = errorMessage ?: "",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onErrorContainer,
-                                    modifier = Modifier.padding(12.dp)
-                                )
+                                SelectionContainer {
+                                    Text(
+                                        text = errorMessage ?: "",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onErrorContainer,
+                                        modifier = Modifier.padding(12.dp)
+                                    )
+                                }
                             }
                         }
 
