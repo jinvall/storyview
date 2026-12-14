@@ -17,7 +17,8 @@ class ProviderRegistry(
 
     fun observeCapabilities(): Flow<List<ProviderCapability>> =
         vault.observeConfiguredSlots(
-            listOf(CustomHttpImageProvider.SLOT_KEY, ExternalAsyncVideoProvider.SLOT_KEY)
+            slots = listOf(CustomHttpImageProvider.SLOT_KEY, ExternalAsyncVideoProvider.SLOT_KEY),
+            allowEndpointOnlySlots = setOf(CustomHttpImageProvider.SLOT_KEY)
         ).map { slotMap ->
             val customImgReady = slotMap[CustomHttpImageProvider.SLOT_KEY] == true
             val extVidReady = slotMap[ExternalAsyncVideoProvider.SLOT_KEY] == true
@@ -30,7 +31,19 @@ class ProviderRegistry(
                     isBuiltIn = true,
                     requiresApiKey = false,
                     isConfigured = true,
-                    capabilitySummary = "Structured story analysis, scene breakdown, continuity audit (App Check)"
+                    capabilitySummary = "100% Free (Spark tier): story expansion, scene breakdown & continuity audit (App Check)"
+                ),
+                ProviderCapability(
+                    id = LocalPreVizSlateProvider.PROVIDER_ID,
+                    displayName = "On-Device Pre-Viz Slate (100% Free)",
+                    category = ProviderCategory.IMAGE_GENERATION,
+                    isBuiltIn = true,
+                    requiresApiKey = false,
+                    isConfigured = true,
+                    supportsReferenceConditioning = true,
+                    supportsResolutions = ImageResolutionOption.entries,
+                    estimatedCostPerUnitUsd = 0.0,
+                    capabilitySummary = "100% Free on-device Pre-Viz storyboard slates, turnaround cards & set plates (no billing required)"
                 ),
                 ProviderCapability(
                     id = "firebase_gemini_nano_banana",
@@ -42,7 +55,7 @@ class ProviderRegistry(
                     supportsReferenceConditioning = true,
                     supportsResolutions = ImageResolutionOption.entries,
                     estimatedCostPerUnitUsd = 0.03,
-                    capabilitySummary = "Fast storyboard photography with character & location reference conditioning (Blaze plan)"
+                    capabilitySummary = "Paid Cloud (Requires Firebase Blaze plan): fast photorealistic storyboard generation"
                 ),
                 ProviderCapability(
                     id = "firebase_gemini_pro_image",
@@ -54,18 +67,22 @@ class ProviderRegistry(
                     supportsReferenceConditioning = true,
                     supportsResolutions = ImageResolutionOption.entries,
                     estimatedCostPerUnitUsd = 0.08,
-                    capabilitySummary = "Studio-grade high-fidelity hero frames & typography rendering (Blaze plan)"
+                    capabilitySummary = "Paid Cloud (Requires Firebase Blaze plan): high-fidelity hero frames & typography"
                 ),
                 ProviderCapability(
-                    id = CustomHttpImageProvider.SLOT_KEY.let { "custom_http_image" },
+                    id = "custom_http_image",
                     displayName = "Custom HTTP Image API",
                     category = ProviderCategory.IMAGE_GENERATION,
                     isBuiltIn = false,
-                    requiresApiKey = true,
+                    requiresApiKey = false,
                     isConfigured = customImgReady,
                     supportsResolutions = listOf(ImageResolutionOption.RES_1K),
-                    estimatedCostPerUnitUsd = 0.04,
-                    capabilitySummary = if (customImgReady) "Configured via Keystore" else "Requires API key in Settings"
+                    estimatedCostPerUnitUsd = 0.0,
+                    capabilitySummary = if (customImgReady) {
+                        "Configured custom HTTP endpoint (works with free/local or BYO servers)"
+                    } else {
+                        "Add free/local or BYO endpoint URL (and optional key) in Settings"
+                    }
                 ),
                 ProviderCapability(
                     id = "media3_animatic_local",

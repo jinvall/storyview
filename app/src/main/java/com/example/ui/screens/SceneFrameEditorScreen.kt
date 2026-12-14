@@ -1,8 +1,5 @@
 package com.example.ui.screens
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -68,6 +65,7 @@ import com.example.ui.components.CostWarningDialog
 import com.example.ui.components.ExoVideoPlayerBox
 import com.example.ui.components.GenerationStatusBadge
 import com.example.ui.components.LocalMediaImage
+import com.example.ui.components.rememberDeviceImagePicker
 import com.example.ui.components.StudioActionBanner
 import kotlin.math.roundToInt
 
@@ -133,12 +131,8 @@ fun SceneFrameEditorScreen(
     var pendingCandidateApproval by remember { mutableStateOf<String?>(null) }
     var showPhotoCostDialog by remember { mutableStateOf(false) }
 
-    val refPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        if (uri != null) {
-            viewModel.attachReferencePhotoToFrame(frame, uri)
-        }
+    val refPicker = rememberDeviceImagePicker { uri ->
+        viewModel.attachReferencePhotoToFrame(frame, uri)
     }
 
     fun editedFrame() = frame.copy(
@@ -261,7 +255,10 @@ fun SceneFrameEditorScreen(
                             onClick = {
                                 val updated = editedFrame()
                                 viewModel.saveFrame(updated)
-                                if (settings.warnOnPaidGeneration) showPhotoCostDialog = true
+                                val estUnit = capabilities.firstOrNull {
+                                    it.id == settings.selectedImageProviderId
+                                }?.estimatedCostPerUnitUsd ?: 0.0
+                                if (settings.warnOnPaidGeneration && estUnit > 0.0) showPhotoCostDialog = true
                                 else viewModel.generateFramePhoto(updated, resolution, useReferences)
                             },
                             modifier = Modifier
@@ -274,9 +271,7 @@ fun SceneFrameEditorScreen(
                             Text(if (frame.imageApproved) "Generate Alternative" else "Generate Photo")
                         }
                         OutlinedButton(
-                            onClick = {
-                                refPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                            },
+                            onClick = { refPicker.launch() },
                             modifier = Modifier
                                 .height(48.dp)
                                 .testTag("frame_upload_ref_button")

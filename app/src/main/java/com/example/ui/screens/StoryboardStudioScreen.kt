@@ -148,7 +148,10 @@ fun StoryboardStudioScreen(
             ) {
                 FilledTonalButton(
                     onClick = {
-                        if (settings.warnOnPaidGeneration) showBatchCostDialog = true
+                        val estUnit = capabilities.firstOrNull {
+                            it.id == settings.selectedImageProviderId
+                        }?.estimatedCostPerUnitUsd ?: 0.0
+                        if (settings.warnOnPaidGeneration && estUnit > 0.0) showBatchCostDialog = true
                         else viewModel.enqueueBatchPhotoGeneration()
                     },
                     modifier = Modifier

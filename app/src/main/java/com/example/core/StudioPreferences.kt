@@ -21,7 +21,7 @@ data class StudioSettings(
     val defaultStyle: VisualStyle = VisualStyle.CINEMATIC,
     val defaultAspectRatio: AspectRatioOption = AspectRatioOption.RATIO_16_9,
     val defaultFrameGranularity: Int = 3,
-    val selectedImageProviderId: String = "firebase_gemini_nano_banana",
+    val selectedImageProviderId: String = "local_previz_slate",
     val selectedVideoProviderId: String = "media3_animatic_local",
     val selectedAudioProviderId: String = "android_tts_local"
 )
@@ -50,7 +50,7 @@ class StudioPreferences(private val context: Context) {
             defaultStyle = VisualStyle.fromName(prefs[Keys.DEFAULT_STYLE]),
             defaultAspectRatio = AspectRatioOption.fromName(prefs[Keys.DEFAULT_ASPECT]),
             defaultFrameGranularity = (prefs[Keys.FRAME_GRANULARITY] ?: 3).coerceIn(1, 10),
-            selectedImageProviderId = prefs[Keys.IMAGE_PROVIDER] ?: "firebase_gemini_nano_banana",
+            selectedImageProviderId = prefs[Keys.IMAGE_PROVIDER] ?: "local_previz_slate",
             selectedVideoProviderId = prefs[Keys.VIDEO_PROVIDER] ?: "media3_animatic_local",
             selectedAudioProviderId = prefs[Keys.AUDIO_PROVIDER] ?: "android_tts_local"
         )

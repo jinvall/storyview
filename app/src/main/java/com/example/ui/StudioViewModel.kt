@@ -169,6 +169,12 @@ class StudioViewModel(
     fun estimateWalkthroughImageCount(): Int =
         walkthroughRunner.estimatePaidImageCount(bundle.value, _walkthroughState.value.config)
 
+    fun setSelectedImageProvider(providerId: String) {
+        viewModelScope.launch {
+            preferences.setSelectedImageProvider(providerId)
+        }
+    }
+
     fun estimateWalkthroughImageCostUsd(): Double =
         walkthroughRunner.estimateCostUsd(
             bundle = bundle.value,
@@ -529,6 +535,37 @@ class StudioViewModel(
                 _actionState.value = StudioActionState.Success("Location reference plate saved for ${location.name}.")
             }.onFailure { err ->
                 _actionState.value = StudioActionState.Error(err.localizedMessage ?: "Location reference failed.")
+            }
+        }
+    }
+
+    fun uploadLocationReference(location: LocationProfile, uri: Uri) {
+        viewModelScope.launch {
+            val saved = mediaStorage.importImageFromUri(uri, "loc_${location.id}")
+            if (saved != null) {
+                val (fullPath, thumbPath) = saved
+                repository.saveLocation(
+                    location.copy(
+                        referenceImagePath = fullPath,
+                        approved = true
+                    )
+                )
+                repository.recordMediaAsset(
+                    MediaAsset(
+                        id = "asset_${UUID.randomUUID().toString().take(10)}",
+                        projectId = projectId,
+                        locationId = location.id,
+                        assetType = MediaAssetType.REFERENCE,
+                        filePath = fullPath,
+                        thumbnailPath = thumbPath,
+                        promptUsed = "Uploaded location reference",
+                        providerId = "user_upload",
+                        approved = true
+                    )
+                )
+                _actionState.value = StudioActionState.Success("Uploaded location reference for ${location.name}.")
+            } else {
+                _actionState.value = StudioActionState.Error("Unable to decode selected image.")
             }
         }
     }

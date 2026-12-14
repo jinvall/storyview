@@ -182,7 +182,44 @@ fun ProvidersAndSettingsScreen(
 
         // Provider Capability Discovery
         item {
-            Text("Provider Capability Discovery", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Provider Capability Discovery", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                val isFreeOutOfBox = settings.selectedImageProviderId == com.example.ai.LocalPreVizSlateProvider.PROVIDER_ID &&
+                    settings.selectedVideoProviderId == "media3_animatic_local" &&
+                    settings.selectedAudioProviderId == "android_tts_local"
+                Surface(
+                    color = if (isFreeOutOfBox) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = if (isFreeOutOfBox) {
+                                "100% Free Mode Active (\$0 out of the box)"
+                            } else {
+                                "Paid Cloud / Custom Provider Active"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Gemini narrative breakdown (Spark free), On-Device Pre-Viz storyboard slates (\$0), Media3 animatics (\$0), TTS narration (\$0), PDF & MP4 export all run without billing. Firebase Gemini Image models require Firebase Blaze.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                        if (!isFreeOutOfBox) {
+                            OutlinedButton(
+                                onClick = {
+                                    homeViewModel.setSelectedImageProvider(com.example.ai.LocalPreVizSlateProvider.PROVIDER_ID)
+                                    homeViewModel.setSelectedVideoProvider("media3_animatic_local")
+                                },
+                                modifier = Modifier.height(48.dp).testTag("switch_to_free_defaults_button")
+                            ) {
+                                Text("Switch to 100% Free Defaults (\$0)")
+                            }
+                        }
+                    }
+                }
+            }
         }
 
         items(capabilities, key = { it.id }) { cap ->
@@ -196,13 +233,13 @@ fun ProvidersAndSettingsScreen(
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text(cap.displayName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        Text(cap.displayName, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                         Surface(
                             color = if (cap.isConfigured) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.errorContainer,
                             shape = MaterialTheme.shapes.extraSmall
                         ) {
                             Text(
-                                text = if (cap.isConfigured) "Ready" else "Key Required",
+                                text = if (cap.isConfigured) "Ready" else "Setup Needed",
                                 style = MaterialTheme.typography.labelSmall,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                             )
@@ -210,7 +247,7 @@ fun ProvidersAndSettingsScreen(
                     }
                     Text(cap.capabilitySummary, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
-                        text = if (cap.estimatedCostPerUnitUsd <= 0.0) "No external API cost" else "Est. ~\$${"%.2f".format(cap.estimatedCostPerUnitUsd)} / unit",
+                        text = if (cap.estimatedCostPerUnitUsd <= 0.0) "\$0.00 / unit (Free / On-device / BYO)" else "Est. ~\$${"%.2f".format(cap.estimatedCostPerUnitUsd)} / unit (Firebase Blaze)",
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary
                     )
@@ -284,14 +321,14 @@ fun ProvidersAndSettingsScreen(
                         value = customImgUrl,
                         onValueChange = { customImgUrl = it },
                         label = { Text("Custom HTTP Image Endpoint URL") },
-                        placeholder = { Text("https://api.your-image-provider.com/v1/images") },
+                        placeholder = { Text("http://10.0.2.2:7860/sdapi/v1/txt2img or OpenAI URL") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     OutlinedTextField(
                         value = customImgKey,
                         onValueChange = { customImgKey = it },
-                        label = { Text("Custom Image Bearer API Key") },
+                        label = { Text("Custom Image Bearer API Key (Optional for free/local servers)") },
                         visualTransformation = PasswordVisualTransformation(),
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()

@@ -8,6 +8,7 @@ import com.example.ai.CustomHttpImageProvider
 import com.example.ai.ExternalAsyncVideoProvider
 import com.example.ai.FirebaseGeminiImageProvider
 import com.example.ai.FirebaseGeminiNarrativeProvider
+import com.example.ai.LocalPreVizSlateProvider
 import com.example.ai.ProviderRegistry
 import com.example.core.SecureCredentialVault
 import com.example.core.StudioPreferences
@@ -40,6 +41,7 @@ class StoryForgeContainer private constructor(context: Context) {
 
     val providerRegistry: ProviderRegistry by lazy {
         val narrative = FirebaseGeminiNarrativeProvider()
+        val localPreVizSlate = LocalPreVizSlateProvider()
         val nanoBanana = FirebaseGeminiImageProvider(
             modelName = "gemini-nano-banana-2.1",
             providerId = "firebase_gemini_nano_banana",
@@ -59,7 +61,7 @@ class StoryForgeContainer private constructor(context: Context) {
             narrativeProvider = narrative,
             storyboardProvider = narrative,
             creativeDirector = narrative,
-            imageProviders = listOf(nanoBanana, proImage, customImage),
+            imageProviders = listOf(localPreVizSlate, nanoBanana, proImage, customImage),
             videoProviders = listOf(animaticVideo, externalVideo),
             audioProviders = listOf(ttsAudio),
             vault = credentialVault

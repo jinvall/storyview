@@ -69,12 +69,18 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.ai.DirectorSuggestion
+import com.example.ai.LocalPreVizSlateProvider
+import com.example.ai.ProviderCapability
+import com.example.domain.model.CharacterProfile
 import com.example.domain.model.ExportFormat
 import com.example.domain.model.ExportRecord
+import com.example.domain.model.LocationProfile
 import com.example.domain.model.ProjectBundle
 import com.example.domain.model.StoryProject
+import com.example.domain.model.StoryboardFrame
 import com.example.ui.StudioViewModel
 import com.example.ui.components.CostWarningDialog
+import com.example.ui.components.rememberDeviceImagePicker
 import com.example.ui.walkthrough.WalkthroughConfig
 import com.example.ui.walkthrough.WalkthroughSampleConcept
 import com.example.ui.walkthrough.WalkthroughStage
@@ -110,6 +116,18 @@ fun LiveWalkthroughScreen(
         pendingSaveSource = null
     }
 
+    var pendingUploadCharacter by remember { mutableStateOf<CharacterProfile?>(null) }
+    var pendingUploadLocation by remember { mutableStateOf<LocationProfile?>(null) }
+    var pendingUploadFrame by remember { mutableStateOf<StoryboardFrame?>(null) }
+    val imagePicker = rememberDeviceImagePicker { uri ->
+        pendingUploadCharacter?.let { viewModel.uploadCharacterReference(it, uri) }
+        pendingUploadLocation?.let { viewModel.uploadLocationReference(it, uri) }
+        pendingUploadFrame?.let { viewModel.attachReferencePhotoToFrame(it, uri) }
+        pendingUploadCharacter = null
+        pendingUploadLocation = null
+        pendingUploadFrame = null
+    }
+
     fun triggerFullRun(fromStage: WalkthroughStage) {
         val count = viewModel.estimateWalkthroughImageCount()
         val estCost = viewModel.estimateWalkthroughImageCostUsd()
@@ -124,6 +142,9 @@ fun LiveWalkthroughScreen(
         bundle = currentBundle,
         state = state,
         directorSuggestions = directorSuggestions,
+        selectedImageProviderId = settings.selectedImageProviderId,
+        imageCapabilities = capabilities,
+        onSelectImageProvider = viewModel::setSelectedImageProvider,
         onStartOrResume = { fromStage -> triggerFullRun(fromStage) },
         onStop = viewModel::stopLiveWalkthrough,
         onLoadDefaultSample = viewModel::loadDefaultSampleIfEmpty,
@@ -136,6 +157,24 @@ fun LiveWalkthroughScreen(
         onRunStage = { stage -> viewModel.runWalkthroughStage(stage, forceReRun = true) },
         onSkipStage = viewModel::skipWalkthroughStageAndContinue,
         onOpenStudioStage = onOpenStudioStage,
+        onUploadCharacterPhoto = {
+            pendingUploadLocation = null
+            pendingUploadFrame = null
+            pendingUploadCharacter = it
+            imagePicker.launch()
+        },
+        onUploadLocationPhoto = {
+            pendingUploadCharacter = null
+            pendingUploadFrame = null
+            pendingUploadLocation = it
+            imagePicker.launch()
+        },
+        onUploadFramePhoto = {
+            pendingUploadCharacter = null
+            pendingUploadLocation = null
+            pendingUploadFrame = it
+            imagePicker.launch()
+        },
         onSaveExportAs = { rec ->
             pendingSaveSource = rec
             saveAsLauncher.launch(rec.fileName)
@@ -182,6 +221,9 @@ fun LiveWalkthroughContent(
     bundle: ProjectBundle,
     state: WalkthroughUiState,
     directorSuggestions: List<DirectorSuggestion>,
+    selectedImageProviderId: String = LocalPreVizSlateProvider.PROVIDER_ID,
+    imageCapabilities: List<ProviderCapability> = emptyList(),
+    onSelectImageProvider: (String) -> Unit = {},
     onStartOrResume: (WalkthroughStage) -> Unit,
     onStop: () -> Unit,
     onLoadDefaultSample: () -> Unit,
@@ -194,6 +236,9 @@ fun LiveWalkthroughContent(
     onRunStage: (WalkthroughStage) -> Unit,
     onSkipStage: (WalkthroughStage) -> Unit,
     onOpenStudioStage: (WalkthroughStage) -> Unit,
+    onUploadCharacterPhoto: (CharacterProfile) -> Unit = {},
+    onUploadLocationPhoto: (LocationProfile) -> Unit = {},
+    onUploadFramePhoto: (StoryboardFrame) -> Unit = {},
     onSaveExportAs: (ExportRecord) -> Unit,
     onShareExport: (ExportRecord) -> Unit
 ) {
@@ -231,6 +276,7 @@ fun LiveWalkthroughContent(
                 nextStage = nextActionableStage,
                 allComplete = allComplete,
                 state = state,
+                isFreeImageMode = selectedImageProviderId == LocalPreVizSlateProvider.PROVIDER_ID,
                 showSampleQuickFill = state.conceptInput.isBlank() && bundle.project.rawStoryText.isBlank(),
                 onStartOrResume = onStartOrResume,
                 onStop = onStop,
@@ -260,12 +306,18 @@ fun LiveWalkthroughContent(
                     bundle = bundle,
                     state = state,
                     directorSuggestions = directorSuggestions,
+                    selectedImageProviderId = selectedImageProviderId,
+                    imageCapabilities = imageCapabilities,
+                    onSelectImageProvider = onSelectImageProvider,
                     onConceptChange = onConceptChange,
                     onApplySample = onApplySample,
                     onSaveProject = onSaveProject,
                     onUpdateConfig = onUpdateConfig,
                     onRunStage = onRunStage,
                     onOpenStudioRoute = onOpenStudioStage,
+                    onUploadCharacterPhoto = onUploadCharacterPhoto,
+                    onUploadLocationPhoto = onUploadLocationPhoto,
+                    onUploadFramePhoto = onUploadFramePhoto,
                     onSaveExportAs = onSaveExportAs,
                     onShareExport = onShareExport
                 )
@@ -282,6 +334,7 @@ private fun WalkthroughHeaderCard(
     nextStage: WalkthroughStage,
     allComplete: Boolean,
     state: WalkthroughUiState,
+    isFreeImageMode: Boolean,
     showSampleQuickFill: Boolean,
     onStartOrResume: (WalkthroughStage) -> Unit,
     onStop: () -> Unit,
@@ -330,17 +383,31 @@ private fun WalkthroughHeaderCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = MaterialTheme.shapes.small
-                ) {
-                    Text(
-                        text = "$completedCount / ${WalkthroughStage.entries.size}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
-                    )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.tertiaryContainer,
+                        shape = MaterialTheme.shapes.small
+                    ) {
+                        Text(
+                            text = if (isFreeImageMode) "\$0 Free Mode" else "Cloud Images",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                        )
+                    }
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = MaterialTheme.shapes.small
+                    ) {
+                        Text(
+                            text = "$completedCount / ${WalkthroughStage.entries.size}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                        )
+                    }
                 }
             }
 

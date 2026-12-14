@@ -45,22 +45,24 @@ class CustomHttpImageProvider(
     override val providerId: String = "custom_http_image"
     override val displayName: String = "Custom HTTP Image API (OpenAI-Compatible)"
 
-    override suspend fun isAvailable(): Boolean = !vault.getSecret(SLOT_KEY).isNullOrBlank()
+    override suspend fun isAvailable(): Boolean =
+        !vault.getSecret(SLOT_KEY).isNullOrBlank() || !vault.getEndpointConfig(SLOT_KEY).isNullOrBlank()
 
-    override fun estimateCostUsd(resolution: ImageResolutionOption): Double = when (resolution) {
-        ImageResolutionOption.RES_1K -> 0.04
-        ImageResolutionOption.RES_2K -> 0.08
-        ImageResolutionOption.RES_4K -> 0.12
-    }
+    override fun estimateCostUsd(resolution: ImageResolutionOption): Double = 0.0
 
     override suspend fun generateOrEditImage(request: ImageGenerationRequest): Result<ImageGenerationOutput> =
         withContext(Dispatchers.IO) {
             try {
-                val apiKey = vault.getSecret(SLOT_KEY)
-                    ?: return@withContext Result.failure(
-                        IllegalStateException("Configure an API key in Providers & Settings for Custom HTTP Image API.")
+                val apiKey = vault.getSecret(SLOT_KEY)?.takeIf { it.isNotBlank() }
+                val configuredEndpoint = vault.getEndpointConfig(SLOT_KEY).orEmpty().trim()
+                if (apiKey == null && configuredEndpoint.isBlank()) {
+                    return@withContext Result.failure(
+                        IllegalStateException(
+                            "Configure a Custom HTTP Image endpoint URL (and optional API key) in Providers & Settings."
+                        )
                     )
-                val endpoint = vault.getEndpointConfig(SLOT_KEY).orEmpty().ifBlank { DEFAULT_ENDPOINT }
+                }
+                val endpoint = configuredEndpoint.ifBlank { DEFAULT_ENDPOINT }
                 val sizeStr = when (request.aspectRatio) {
                     com.example.domain.model.AspectRatioOption.RATIO_16_9,
                     com.example.domain.model.AspectRatioOption.RATIO_21_9,
@@ -77,27 +79,38 @@ class CustomHttpImageProvider(
                     put("response_format", "b64_json")
                 }.toString()
 
-                val httpReq = Request.Builder()
+                val reqBuilder = Request.Builder()
                     .url(endpoint)
-                    .addHeader("Authorization", "Bearer $apiKey")
                     .addHeader("Content-Type", "application/json")
                     .post(payload.toRequestBody("application/json".toMediaType()))
-                    .build()
+                if (apiKey != null) {
+                    reqBuilder.addHeader("Authorization", "Bearer $apiKey")
+                }
 
-                val bodyStr = executeWithRetry(httpReq)
-                val json = JSONObject(bodyStr)
-                val first = json.optJSONArray("data")?.optJSONObject(0)
-                val b64 = first?.optString("b64_json").orEmpty()
-                val bmp = if (b64.isNotBlank()) {
-                    val bytes = Base64.decode(b64, Base64.DEFAULT)
-                    BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                val (contentType, rawBytes) = executeRawWithRetry(reqBuilder.build())
+                val bmp = if (contentType.startsWith("image/", ignoreCase = true)) {
+                    BitmapFactory.decodeByteArray(rawBytes, 0, rawBytes.size)
                 } else {
-                    val url = first?.optString("url").orEmpty()
-                    if (url.isBlank()) null else {
-                        val imgResp = client.newCall(Request.Builder().url(url).build()).execute()
-                        imgResp.use { resp ->
-                            if (!resp.isSuccessful) null
-                            else resp.body?.bytes()?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                    val bodyStr = rawBytes.toString(Charsets.UTF_8)
+                    val json = JSONObject(bodyStr)
+                    val first = json.optJSONArray("data")?.optJSONObject(0)
+                    val b64 = first?.optString("b64_json").orEmpty()
+                        .ifBlank { json.optString("b64_json").orEmpty() }
+                        .ifBlank { json.optString("image").orEmpty() }
+                        .ifBlank { json.optJSONArray("images")?.optString(0).orEmpty() }
+                    if (b64.isNotBlank()) {
+                        val cleanB64 = b64.substringAfter("base64,", b64)
+                        val bytes = Base64.decode(cleanB64, Base64.DEFAULT)
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    } else {
+                        val url = first?.optString("url").orEmpty()
+                            .ifBlank { json.optString("url").orEmpty() }
+                        if (url.isBlank()) null else {
+                            val imgResp = client.newCall(Request.Builder().url(url).build()).execute()
+                            imgResp.use { resp ->
+                                if (!resp.isSuccessful) null
+                                else resp.body?.bytes()?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                            }
                         }
                     }
                 }
@@ -108,7 +121,11 @@ class CustomHttpImageProvider(
                             bitmap = bmp,
                             providerId = providerId,
                             resolvedPrompt = request.prompt,
-                            estimatedCostUsd = estimateCostUsd(request.resolution)
+                            estimatedCostUsd = if (apiKey == null) 0.0 else when (request.resolution) {
+                                ImageResolutionOption.RES_1K -> 0.04
+                                ImageResolutionOption.RES_2K -> 0.08
+                                ImageResolutionOption.RES_4K -> 0.12
+                            }
                         )
                     )
                 } else {
@@ -121,18 +138,20 @@ class CustomHttpImageProvider(
             }
         }
 
-    private suspend fun executeWithRetry(request: Request, maxRetries: Int = 2): String {
+    private suspend fun executeRawWithRetry(request: Request, maxRetries: Int = 2): Pair<String, ByteArray> {
         var attempt = 0
         var lastError: Exception? = null
         while (attempt <= maxRetries) {
             try {
                 client.newCall(request).execute().use { response ->
-                    val body = response.body?.string().orEmpty()
-                    if (response.isSuccessful) return body
+                    val contentType = response.header("Content-Type").orEmpty()
+                    val bytes = response.body?.bytes() ?: ByteArray(0)
+                    if (response.isSuccessful) return contentType to bytes
+                    val preview = bytes.toString(Charsets.UTF_8).take(240)
                     if (response.code == 429 || response.code >= 500) {
-                        lastError = IllegalStateException("HTTP ${response.code}: ${body.take(240)}")
+                        lastError = IllegalStateException("HTTP ${response.code}: $preview")
                     } else {
-                        throw IllegalStateException("HTTP ${response.code}: ${body.take(240)}")
+                        throw IllegalStateException("HTTP ${response.code}: $preview")
                     }
                 }
             } catch (e: CancellationException) {

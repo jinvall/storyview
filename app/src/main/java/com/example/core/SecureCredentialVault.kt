@@ -89,10 +89,15 @@ class SecureCredentialVault(private val context: Context) {
         return decrypt(raw)
     }
 
-    fun observeConfiguredSlots(slots: List<String>): Flow<Map<String, Boolean>> =
+    fun observeConfiguredSlots(
+        slots: List<String>,
+        allowEndpointOnlySlots: Set<String> = emptySet()
+    ): Flow<Map<String, Boolean>> =
         context.credentialsDataStore.data.map { prefs ->
             slots.associateWith { slot ->
-                !prefs[stringPreferencesKey("enc_$slot")].isNullOrBlank()
+                val hasKey = !prefs[stringPreferencesKey("enc_$slot")].isNullOrBlank()
+                val hasUrl = !prefs[stringPreferencesKey("url_$slot")].isNullOrBlank()
+                hasKey || (slot in allowEndpointOnlySlots && hasUrl)
             }
         }
 

@@ -1,8 +1,5 @@
 package com.example.ui.screens
 
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.PickVisualMediaRequest
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -55,6 +52,7 @@ import com.example.domain.model.WardrobeChange
 import com.example.ui.StudioViewModel
 import com.example.ui.components.LocalMediaImage
 import com.example.ui.components.StudioActionBanner
+import com.example.ui.components.rememberDeviceImagePicker
 
 @Composable
 fun CastAndWorldScreen(viewModel: StudioViewModel) {
@@ -67,14 +65,12 @@ fun CastAndWorldScreen(viewModel: StudioViewModel) {
     var showAddLocation by remember { mutableStateOf(false) }
 
     var pendingUploadChar by remember { mutableStateOf<CharacterProfile?>(null) }
-    val charRefLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.PickVisualMedia()
-    ) { uri ->
-        val target = pendingUploadChar
-        if (uri != null && target != null) {
-            viewModel.uploadCharacterReference(target, uri)
-        }
+    var pendingUploadLoc by remember { mutableStateOf<LocationProfile?>(null) }
+    val imagePicker = rememberDeviceImagePicker { uri ->
+        pendingUploadChar?.let { viewModel.uploadCharacterReference(it, uri) }
+        pendingUploadLoc?.let { viewModel.uploadLocationReference(it, uri) }
         pendingUploadChar = null
+        pendingUploadLoc = null
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -137,8 +133,9 @@ fun CastAndWorldScreen(viewModel: StudioViewModel) {
                         onSave = viewModel::saveCharacter,
                         onGenerateRef = { viewModel.generateCharacterReference(it) },
                         onUploadRef = {
+                            pendingUploadLoc = null
                             pendingUploadChar = it
-                            charRefLauncher.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            imagePicker.launch()
                         }
                     )
                 }
@@ -147,7 +144,12 @@ fun CastAndWorldScreen(viewModel: StudioViewModel) {
                     LocationProfileCard(
                         location = loc,
                         onSave = viewModel::saveLocation,
-                        onGenerateRef = { viewModel.generateLocationReference(it) }
+                        onGenerateRef = { viewModel.generateLocationReference(it) },
+                        onUploadRef = {
+                            pendingUploadChar = null
+                            pendingUploadLoc = it
+                            imagePicker.launch()
+                        }
                     )
                 }
             }
@@ -364,7 +366,8 @@ private fun CharacterProfileCard(
 private fun LocationProfileCard(
     location: LocationProfile,
     onSave: (LocationProfile) -> Unit,
-    onGenerateRef: (LocationProfile) -> Unit
+    onGenerateRef: (LocationProfile) -> Unit,
+    onUploadRef: (LocationProfile) -> Unit
 ) {
     var expanded by remember(location.id) { mutableStateOf(false) }
     var name by remember(location.id) { mutableStateOf(location.name) }
@@ -419,7 +422,15 @@ private fun LocationProfileCard(
                 ) {
                     Icon(Icons.Default.AutoAwesome, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text("Gen Environment Plate")
+                    Text("Gen Set Plate")
+                }
+                OutlinedButton(
+                    onClick = { onUploadRef(currentEdited()) },
+                    modifier = Modifier.height(48.dp).testTag("upload_location_ref_${location.id}")
+                ) {
+                    Icon(Icons.Default.Image, contentDescription = null)
+                    Spacer(Modifier.width(4.dp))
+                    Text("Upload")
                 }
                 TextButton(onClick = { expanded = !expanded }, modifier = Modifier.height(48.dp)) {
                     Text(if (expanded) "Hide" else "Edit")

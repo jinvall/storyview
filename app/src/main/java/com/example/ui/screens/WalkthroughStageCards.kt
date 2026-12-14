@@ -18,6 +18,7 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Share
@@ -48,11 +49,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.ai.DirectorSuggestion
+import com.example.ai.LocalPreVizSlateProvider
+import com.example.ai.ProviderCapability
+import com.example.ai.ProviderCategory
 import com.example.domain.model.AspectRatioOption
+import com.example.domain.model.CharacterProfile
 import com.example.domain.model.ExportFormat
 import com.example.domain.model.ExportRecord
+import com.example.domain.model.LocationProfile
 import com.example.domain.model.ProjectBundle
 import com.example.domain.model.StoryProject
+import com.example.domain.model.StoryboardFrame
 import com.example.domain.model.VisualStyle
 import com.example.ui.components.AudioPlaybackBar
 import com.example.ui.components.ExoVideoPlayerBox
@@ -72,12 +79,18 @@ fun WalkthroughStageBody(
     bundle: ProjectBundle,
     state: WalkthroughUiState,
     directorSuggestions: List<DirectorSuggestion>,
+    selectedImageProviderId: String,
+    imageCapabilities: List<ProviderCapability>,
+    onSelectImageProvider: (String) -> Unit,
     onConceptChange: (String) -> Unit,
     onApplySample: (WalkthroughSampleConcept) -> Unit,
     onSaveProject: (StoryProject) -> Unit,
     onUpdateConfig: ((WalkthroughConfig) -> WalkthroughConfig) -> Unit,
     onRunStage: (WalkthroughStage) -> Unit,
     onOpenStudioRoute: (WalkthroughStage) -> Unit,
+    onUploadCharacterPhoto: (CharacterProfile) -> Unit,
+    onUploadLocationPhoto: (LocationProfile) -> Unit,
+    onUploadFramePhoto: (StoryboardFrame) -> Unit,
     onSaveExportAs: (ExportRecord) -> Unit,
     onShareExport: (ExportRecord) -> Unit
 ) {
@@ -87,6 +100,9 @@ fun WalkthroughStageBody(
             conceptInput = state.conceptInput,
             config = state.config,
             isRunning = state.isRunning,
+            selectedImageProviderId = selectedImageProviderId,
+            imageCapabilities = imageCapabilities,
+            onSelectImageProvider = onSelectImageProvider,
             onConceptChange = onConceptChange,
             onApplySample = onApplySample,
             onSaveProject = onSaveProject,
@@ -111,13 +127,16 @@ fun WalkthroughStageBody(
             bundle = bundle,
             isRunning = state.isRunning,
             onGenerateRefs = { onRunStage(WalkthroughStage.CAST_AND_WORLD_REFS) },
-            onOpenCast = { onOpenStudioRoute(WalkthroughStage.CAST_AND_WORLD_REFS) }
+            onOpenCast = { onOpenStudioRoute(WalkthroughStage.CAST_AND_WORLD_REFS) },
+            onUploadCharacterPhoto = onUploadCharacterPhoto,
+            onUploadLocationPhoto = onUploadLocationPhoto
         )
         WalkthroughStage.FRAME_PHOTOGRAPHY -> FramePhotographyStageBody(
             bundle = bundle,
             isRunning = state.isRunning,
             onRunPhotos = { onRunStage(WalkthroughStage.FRAME_PHOTOGRAPHY) },
-            onOpenBoard = { onOpenStudioRoute(WalkthroughStage.FRAME_PHOTOGRAPHY) }
+            onOpenBoard = { onOpenStudioRoute(WalkthroughStage.FRAME_PHOTOGRAPHY) },
+            onUploadFramePhoto = onUploadFramePhoto
         )
         WalkthroughStage.AUDIO_AND_MOTION -> AudioAndMotionStageBody(
             bundle = bundle,
@@ -149,6 +168,9 @@ private fun ConceptStageBody(
     conceptInput: String,
     config: WalkthroughConfig,
     isRunning: Boolean,
+    selectedImageProviderId: String,
+    imageCapabilities: List<ProviderCapability>,
+    onSelectImageProvider: (String) -> Unit,
     onConceptChange: (String) -> Unit,
     onApplySample: (WalkthroughSampleConcept) -> Unit,
     onSaveProject: (StoryProject) -> Unit,
@@ -264,7 +286,35 @@ private fun ConceptStageBody(
             shape = MaterialTheme.shapes.small,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("Storyboard Visuals Engine", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                val options = imageCapabilities.filter { it.category == ProviderCategory.IMAGE_GENERATION }
+                if (options.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        options.filter { it.isConfigured }.forEach { cap ->
+                            val shortName = when (cap.id) {
+                                LocalPreVizSlateProvider.PROVIDER_ID -> "On-Device Pre-Viz (\$0 Free)"
+                                "firebase_gemini_nano_banana" -> "Gemini Nano Banana (Blaze)"
+                                "firebase_gemini_pro_image" -> "Gemini 3 Pro (Blaze)"
+                                else -> "Custom HTTP Image"
+                            }
+                            FilterChip(
+                                selected = selectedImageProviderId == cap.id,
+                                onClick = { onSelectImageProvider(cap.id) },
+                                label = { Text(shortName) },
+                                modifier = Modifier.testTag("walkthrough_img_engine_${cap.id}")
+                            )
+                        }
+                    }
+                } else {
+                    Text(
+                        text = "On-Device Pre-Viz Slate (\$0 Free) active out of the box",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
+
+                Spacer(Modifier.height(2.dp))
                 Text("Live Pipeline Options", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
                 ConfigToggleRow("Generate Cast & Set References", config.generateCastAndLocationRefs) { checked ->
                     onUpdateConfig { it.copy(generateCastAndLocationRefs = checked) }
@@ -440,26 +490,44 @@ private fun CastAndWorldStageBody(
     bundle: ProjectBundle,
     isRunning: Boolean,
     onGenerateRefs: () -> Unit,
-    onOpenCast: () -> Unit
+    onOpenCast: () -> Unit,
+    onUploadCharacterPhoto: (CharacterProfile) -> Unit,
+    onUploadLocationPhoto: (LocationProfile) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (bundle.characters.isNotEmpty() || bundle.locations.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(bundle.characters, key = { "c_${it.id}" }) { c ->
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh), modifier = Modifier.width(124.dp)) {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh), modifier = Modifier.width(142.dp)) {
                         Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             LocalMediaImage(filePath = c.canonicalReferencePath, contentDescription = c.name, aspectRatio = 3f / 4f)
                             Text(c.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text("Character", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                            OutlinedButton(
+                                onClick = { onUploadCharacterPhoto(c) },
+                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                            ) {
+                                Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Photo")
+                            }
                         }
                     }
                 }
                 items(bundle.locations, key = { "l_${it.id}" }) { l ->
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh), modifier = Modifier.width(156.dp)) {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh), modifier = Modifier.width(164.dp)) {
                         Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             LocalMediaImage(filePath = l.referenceImagePath, contentDescription = l.name, aspectRatio = 16f / 9f)
                             Text(l.name, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text("Location Plate", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.secondary)
+                            OutlinedButton(
+                                onClick = { onUploadLocationPhoto(l) },
+                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                            ) {
+                                Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Photo")
+                            }
                         }
                     }
                 }
@@ -489,13 +557,14 @@ private fun FramePhotographyStageBody(
     bundle: ProjectBundle,
     isRunning: Boolean,
     onRunPhotos: () -> Unit,
-    onOpenBoard: () -> Unit
+    onOpenBoard: () -> Unit,
+    onUploadFramePhoto: (StoryboardFrame) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (bundle.frames.isNotEmpty()) {
             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 items(bundle.frames, key = { it.id }) { frame ->
-                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh), modifier = Modifier.width(168.dp)) {
+                    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh), modifier = Modifier.width(172.dp)) {
                         Column(modifier = Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             LocalMediaImage(
                                 filePath = frame.approvedImagePath ?: frame.candidateImagePaths.firstOrNull(),
@@ -507,6 +576,14 @@ private fun FramePhotographyStageBody(
                                 GenerationStatusBadge(frame.imageStatus, frame.imageApproved, frame.videoClipPath != null)
                             }
                             Text(frame.shotTitle, style = MaterialTheme.typography.labelMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            OutlinedButton(
+                                onClick = { onUploadFramePhoto(frame) },
+                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                            ) {
+                                Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text("Device Photo")
+                            }
                         }
                     }
                 }

@@ -11,8 +11,12 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.example.ai.ImageGenerationRequest
+import com.example.ai.LocalPreVizSlateProvider
+import com.example.core.StudioSettings
 import com.example.data.StoryForgeRepository
 import com.example.data.local.StoryForgeDatabase
+import com.example.di.StoryForgeContainer
 import com.example.domain.model.AspectRatioOption
 import com.example.domain.model.CharacterProfile
 import com.example.domain.model.LocationProfile
@@ -28,6 +32,7 @@ import com.example.media.MediaStorageManager
 import com.example.media.ProjectArchiveManager
 import com.example.media.StoryboardPdfExporter
 import com.example.ui.auth.AuthScreen
+import com.example.ui.components.ImageSourcePickerDialog
 import com.example.ui.screens.LiveWalkthroughContent
 import com.example.ui.theme.StoryForgeTheme
 import com.example.ui.walkthrough.WalkthroughStage
@@ -257,5 +262,64 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("walkthrough_stepper_row")
             .performScrollToNode(hasTestTag("walkthrough_step_pill_8"))
         composeRule.onNodeWithTag("walkthrough_step_pill_8").assertIsDisplayed()
+    }
+
+    @Test
+    fun `local pre-viz slate provider renders aspect-accurate free bitmaps`() = runTest {
+        val provider = LocalPreVizSlateProvider()
+        assertTrue(provider.isAvailable())
+        assertEquals(0.0, provider.estimateCostUsd(com.example.domain.model.ImageResolutionOption.RES_1K), 0.0001)
+
+        val wide = provider.generateOrEditImage(
+            ImageGenerationRequest(
+                frameId = "frame_1",
+                prompt = "Wide tracking shot through rain-slicked Sector 7 transit platform.",
+                style = VisualStyle.NOIR,
+                aspectRatio = AspectRatioOption.RATIO_16_9
+            )
+        ).getOrThrow()
+        assertEquals(1280, wide.bitmap.width)
+        assertEquals(720, wide.bitmap.height)
+        assertEquals(0.0, wide.estimatedCostUsd, 0.0001)
+        wide.bitmap.recycle()
+
+        val portrait = provider.generateOrEditImage(
+            ImageGenerationRequest(
+                frameId = "char_elena",
+                prompt = "Character design turnaround portrait sheet on neutral studio backdrop: Elena",
+                style = VisualStyle.CINEMATIC,
+                aspectRatio = AspectRatioOption.RATIO_3_4
+            )
+        ).getOrThrow()
+        assertEquals(768, portrait.bitmap.width)
+        assertEquals(1024, portrait.bitmap.height)
+        portrait.bitmap.recycle()
+    }
+
+    @Test
+    fun `studio defaults to 100 percent free providers out of the box`() {
+        val defaults = StudioSettings()
+        assertEquals(LocalPreVizSlateProvider.PROVIDER_ID, defaults.selectedImageProviderId)
+        assertEquals("media3_animatic_local", defaults.selectedVideoProviderId)
+        assertEquals("android_tts_local", defaults.selectedAudioProviderId)
+
+        val registry = StoryForgeContainer.getInstance(context).providerRegistry
+        assertEquals(LocalPreVizSlateProvider.PROVIDER_ID, registry.imageProviders.first().providerId)
+        assertEquals(0.0, registry.getImageProvider(defaults.selectedImageProviderId).estimateCostUsd(com.example.domain.model.ImageResolutionOption.RES_1K), 0.0001)
+    }
+
+    @Test
+    fun `image source picker dialog offers both on-device folders and gallery`() {
+        composeRule.setContent {
+            StoryForgeTheme(darkTheme = true) {
+                ImageSourcePickerDialog(
+                    onBrowseDeviceFiles = {},
+                    onOpenPhotoGallery = {},
+                    onDismiss = {}
+                )
+            }
+        }
+        composeRule.onNodeWithTag("device_picker_files_option").assertIsDisplayed()
+        composeRule.onNodeWithTag("device_picker_gallery_option").assertIsDisplayed()
     }
 }

@@ -32,7 +32,7 @@ class StoryboardBatchWorker(
 
     override suspend fun doWork(): Result {
         val projectId = inputData.getString(KEY_PROJECT_ID) ?: return Result.failure()
-        val providerId = inputData.getString(KEY_PROVIDER_ID) ?: "firebase_gemini_nano_banana"
+        val providerId = inputData.getString(KEY_PROVIDER_ID) ?: com.example.ai.LocalPreVizSlateProvider.PROVIDER_ID
         val container = StoryForgeContainer.getInstance(applicationContext)
         val repo = container.repository
         val bundle = repo.getProjectBundle(projectId) ?: return Result.failure()
@@ -174,24 +174,25 @@ class StoryboardBatchWorker(
         const val KEY_COMPLETED_COUNT = "completed_count"
 
         fun enqueueBatch(context: Context, projectId: String, providerId: String) {
-            val request = OneTimeWorkRequestBuilder<StoryboardBatchWorker>()
+            val builder = OneTimeWorkRequestBuilder<StoryboardBatchWorker>()
                 .setInputData(
                     workDataOf(
                         KEY_PROJECT_ID to projectId,
                         KEY_PROVIDER_ID to providerId
                     )
                 )
-                .setConstraints(
+            if (providerId != com.example.ai.LocalPreVizSlateProvider.PROVIDER_ID) {
+                builder.setConstraints(
                     Constraints.Builder()
                         .setRequiredNetworkType(NetworkType.CONNECTED)
                         .build()
                 )
-                .build()
+            }
             WorkManager.getInstance(context.applicationContext)
                 .enqueueUniqueWork(
                     "storyforge_batch_$projectId",
                     ExistingWorkPolicy.REPLACE,
-                    request
+                    builder.build()
                 )
         }
     }
