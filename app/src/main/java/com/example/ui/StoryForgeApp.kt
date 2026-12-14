@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Group
@@ -54,10 +55,12 @@ import com.example.ui.navigation.ProjectMediaRoute
 import com.example.ui.navigation.ProjectStoryRoute
 import com.example.ui.navigation.ProjectStoryboardRoute
 import com.example.ui.navigation.ProjectTimelineRoute
+import com.example.ui.navigation.ProjectWalkthroughRoute
 import com.example.ui.navigation.SettingsRoute
 import com.example.ui.screens.CastAndWorldScreen
 import com.example.ui.screens.ExportCenterScreen
 import com.example.ui.screens.HomeScreen
+import com.example.ui.screens.LiveWalkthroughScreen
 import com.example.ui.screens.MediaLibraryScreen
 import com.example.ui.screens.ProvidersAndSettingsScreen
 import com.example.ui.screens.SceneFrameEditorScreen
@@ -65,6 +68,7 @@ import com.example.ui.screens.StoryEditorScreen
 import com.example.ui.screens.StoryboardStudioScreen
 import com.example.ui.screens.TimelineScreen
 import com.example.ui.theme.StoryForgeTheme
+import com.example.ui.walkthrough.WalkthroughStage
 
 private data class WorkspaceTab(
     val label: String,
@@ -99,11 +103,13 @@ fun StoryForgeApp(
         destination?.hasRoute<ProjectMediaRoute>() == true -> backStackEntry?.toRoute<ProjectMediaRoute>()?.projectId
         destination?.hasRoute<ProjectExportRoute>() == true -> backStackEntry?.toRoute<ProjectExportRoute>()?.projectId
         destination?.hasRoute<FrameEditorRoute>() == true -> backStackEntry?.toRoute<FrameEditorRoute>()?.projectId
+        destination?.hasRoute<ProjectWalkthroughRoute>() == true -> backStackEntry?.toRoute<ProjectWalkthroughRoute>()?.projectId
         else -> null
     }
     val activeProjectTitle = projects.firstOrNull { it.id == activeProjectId }?.title ?: "StoryForge"
     val inSettings = destination?.hasRoute<SettingsRoute>() == true
     val inFrameEditor = destination?.hasRoute<FrameEditorRoute>() == true
+    val inWalkthrough = destination?.hasRoute<ProjectWalkthroughRoute>() == true
 
     val workspaceTabs = listOf(
         WorkspaceTab(
@@ -170,6 +176,7 @@ fun StoryForgeApp(
                                 Text(
                                     text = if (inSettings) "Providers & Settings"
                                     else if (inFrameEditor) "Shot & Media Studio"
+                                    else if (inWalkthrough) "Live Walkthrough • $activeProjectTitle"
                                     else if (destination?.hasRoute<ProjectMediaRoute>() == true) "Media Library"
                                     else activeProjectTitle,
                                     maxLines = 1,
@@ -178,6 +185,18 @@ fun StoryForgeApp(
                             },
                             actions = {
                                 if (activeProjectId != null) {
+                                    if (!inWalkthrough) {
+                                        IconButton(
+                                            onClick = {
+                                                navController.navigate(ProjectWalkthroughRoute(activeProjectId)) {
+                                                    launchSingleTop = true
+                                                }
+                                            },
+                                            modifier = Modifier.size(48.dp).testTag("open_walkthrough_button")
+                                        ) {
+                                            Icon(Icons.Default.AutoAwesome, contentDescription = "Live Walkthrough")
+                                        }
+                                    }
                                     IconButton(
                                         onClick = {
                                             navController.navigate(ProjectMediaRoute(activeProjectId)) {
@@ -260,6 +279,14 @@ fun StoryForgeApp(
                                     },
                                     onOpenProvidersSettings = {
                                         navController.navigate(SettingsRoute)
+                                    },
+                                    onStartLiveWalkthrough = {
+                                        homeViewModel.startWalkthroughProject { pid ->
+                                            navController.navigate(ProjectWalkthroughRoute(pid))
+                                        }
+                                    },
+                                    onOpenWalkthrough = { pid ->
+                                        navController.navigate(ProjectWalkthroughRoute(pid))
                                     }
                                 )
                             }
@@ -267,6 +294,29 @@ fun StoryForgeApp(
                                 ProvidersAndSettingsScreen(
                                     homeViewModel = homeViewModel,
                                     onSignedOut = onSignedOut
+                                )
+                            }
+                            composable<ProjectWalkthroughRoute> { entry ->
+                                val route = entry.toRoute<ProjectWalkthroughRoute>()
+                                val studioVm: StudioViewModel = viewModel(
+                                    key = "${currentUserId}_${route.projectId}",
+                                    factory = StudioViewModel.provideFactory(context, route.projectId)
+                                )
+                                LiveWalkthroughScreen(
+                                    viewModel = studioVm,
+                                    onOpenStudioStage = { stage ->
+                                        val target: Any = when (stage) {
+                                            WalkthroughStage.CONCEPT,
+                                            WalkthroughStage.STORY_EXPANSION -> ProjectStoryRoute(route.projectId)
+                                            WalkthroughStage.STORYBOARD_BREAKDOWN,
+                                            WalkthroughStage.FRAME_PHOTOGRAPHY -> ProjectStoryboardRoute(route.projectId)
+                                            WalkthroughStage.CAST_AND_WORLD_REFS -> ProjectCastRoute(route.projectId)
+                                            WalkthroughStage.AUDIO_AND_MOTION,
+                                            WalkthroughStage.TIMELINE_COMPILATION -> ProjectTimelineRoute(route.projectId)
+                                            WalkthroughStage.FINAL_EXPORT -> ProjectExportRoute(route.projectId)
+                                        }
+                                        navController.navigate(target) { launchSingleTop = true }
+                                    }
                                 )
                             }
                             composable<ProjectStoryRoute> { entry ->
@@ -279,6 +329,11 @@ fun StoryForgeApp(
                                     viewModel = studioVm,
                                     onStoryboardReady = {
                                         navController.navigate(ProjectStoryboardRoute(route.projectId)) {
+                                            launchSingleTop = true
+                                        }
+                                    },
+                                    onOpenWalkthrough = {
+                                        navController.navigate(ProjectWalkthroughRoute(route.projectId)) {
                                             launchSingleTop = true
                                         }
                                     }

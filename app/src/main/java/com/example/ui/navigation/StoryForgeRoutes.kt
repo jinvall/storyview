@@ -28,3 +28,6 @@ data class ProjectExportRoute(val projectId: String)
 
 @Serializable
 data class FrameEditorRoute(val projectId: String, val frameId: String)
+
+@Serializable
+data class ProjectWalkthroughRoute(val projectId: String)

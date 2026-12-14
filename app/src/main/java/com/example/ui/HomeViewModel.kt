@@ -108,6 +108,22 @@ class HomeViewModel(
         }
     }
 
+    fun startWalkthroughProject(onCreated: (String) -> Unit) {
+        viewModelScope.launch {
+            val s = settings.value
+            val created = repository.createProject(
+                userId = currentUserId,
+                title = "Untitled Production",
+                genre = "Sci-Fi Drama",
+                visualStyle = s.defaultStyle,
+                aspectRatio = s.defaultAspectRatio,
+                targetDurationSec = 60,
+                frameGranularity = s.defaultFrameGranularity.coerceAtLeast(2)
+            )
+            onCreated(created.id)
+        }
+    }
+
     fun createFromTemplate(template: StoryTemplate, onCreated: (String) -> Unit) {
         viewModelScope.launch {
             val created = repository.createProject(

@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.MovieFilter
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -76,7 +77,9 @@ import java.util.Date
 fun HomeScreen(
     viewModel: HomeViewModel,
     onOpenProject: (String) -> Unit,
-    onOpenProvidersSettings: () -> Unit
+    onOpenProvidersSettings: () -> Unit,
+    onStartLiveWalkthrough: () -> Unit = {},
+    onOpenWalkthrough: (String) -> Unit = {}
 ) {
     val context = LocalContext.current
     val projects by viewModel.projects.collectAsStateWithLifecycle()
@@ -194,6 +197,50 @@ fun HomeScreen(
                         TextButton(onClick = viewModel::clearStatus) {
                             Text("OK")
                         }
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                        Text(
+                            text = "Live Concept-to-Export Walkthrough",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Text(
+                        text = "Go from a 1-line concept to expanded screenplay, breakdown, cast & location sheets, shot photos, TTS narration, Media3 motion, MP4 reel, and final PDF/ZIP exports in one live pipeline.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = onStartLiveWalkthrough,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("home_live_walkthrough_button")
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Start Live Walkthrough")
                     }
                 }
             }
@@ -358,6 +405,7 @@ fun HomeScreen(
                 ProjectCard(
                     project = project,
                     onOpen = { onOpenProject(project.id) },
+                    onWalkthrough = { onOpenWalkthrough(project.id) },
                     onDuplicate = { viewModel.duplicateProject(project.id) },
                     onDelete = { projectPendingDelete = project }
                 )
@@ -477,6 +525,7 @@ private fun CloudStatusPill(state: CloudSyncBannerState) {
 private fun ProjectCard(
     project: StoryProject,
     onOpen: () -> Unit,
+    onWalkthrough: () -> Unit,
     onDuplicate: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -524,6 +573,14 @@ private fun ProjectCard(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+            IconButton(
+                onClick = onWalkthrough,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("walkthrough_project_${project.id}")
+            ) {
+                Icon(Icons.Default.PlayArrow, contentDescription = "Open live walkthrough", tint = MaterialTheme.colorScheme.primary)
             }
             IconButton(
                 onClick = onDuplicate,

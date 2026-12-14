@@ -4,9 +4,11 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.StoryForgeRepository
@@ -18,13 +20,19 @@ import com.example.domain.model.ProjectBundle
 import com.example.domain.model.StoryProject
 import com.example.domain.model.StoryScene
 import com.example.domain.model.StoryboardFrame
+import com.example.domain.model.ExportFormat
+import com.example.domain.model.ExportRecord
 import com.example.domain.model.VisualStyle
 import com.example.media.DocumentImporter
 import com.example.media.MediaStorageManager
 import com.example.media.ProjectArchiveManager
 import com.example.media.StoryboardPdfExporter
 import com.example.ui.auth.AuthScreen
+import com.example.ui.screens.LiveWalkthroughContent
 import com.example.ui.theme.StoryForgeTheme
+import com.example.ui.walkthrough.WalkthroughStage
+import com.example.ui.walkthrough.WalkthroughStageStatus
+import com.example.ui.walkthrough.WalkthroughUiState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -191,5 +199,63 @@ class ExampleRobolectricTest {
         composeRule.onNodeWithTag("google_sign_in_button")
             .performScrollTo()
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun `live walkthrough screen renders concept controls and resolves stage statuses`() {
+        val pdfFile = File(storage.exportsDir, "test_board.pdf").apply { writeText("PDF") }
+        val bundle = ProjectBundle(
+            project = StoryProject(
+                id = "proj_wt",
+                userId = "user_test",
+                title = "Sector 7 Walkthrough",
+                rawStoryText = "INT. SUBWAY - NIGHT\nElena checks the glowing relay."
+            ),
+            scenes = listOf(StoryScene("s_1", "proj_wt", 0, 1, "Platform")),
+            frames = listOf(
+                StoryboardFrame("f_1", "proj_wt", "s_1", 1, 0, "Wide Entry", "Elena enters.")
+            ),
+            exportHistory = listOf(
+                ExportRecord("exp_1", "proj_wt", ExportFormat.PDF_STORYBOARD, pdfFile.name, pdfFile.absolutePath, 3L, "Done")
+            )
+        )
+        val uiState = WalkthroughUiState(conceptInput = "A lone investigator finds a powered transit relay.")
+        val resolved = uiState.resolveStageStates(bundle).associateBy { it.stage }
+
+        assertEquals(WalkthroughStageStatus.COMPLETED, resolved.getValue(WalkthroughStage.CONCEPT).status)
+        assertEquals(WalkthroughStageStatus.COMPLETED, resolved.getValue(WalkthroughStage.STORY_EXPANSION).status)
+        assertEquals(WalkthroughStageStatus.COMPLETED, resolved.getValue(WalkthroughStage.STORYBOARD_BREAKDOWN).status)
+        assertEquals(WalkthroughStageStatus.PENDING, resolved.getValue(WalkthroughStage.FRAME_PHOTOGRAPHY).status)
+        assertEquals(WalkthroughStageStatus.COMPLETED, resolved.getValue(WalkthroughStage.FINAL_EXPORT).status)
+
+        composeRule.setContent {
+            StoryForgeTheme(darkTheme = true) {
+                LiveWalkthroughContent(
+                    bundle = bundle,
+                    state = uiState,
+                    directorSuggestions = emptyList(),
+                    onStartOrResume = {},
+                    onStop = {},
+                    onLoadDefaultSample = {},
+                    onSelectStage = {},
+                    onDismissBanner = {},
+                    onConceptChange = {},
+                    onApplySample = {},
+                    onSaveProject = {},
+                    onUpdateConfig = {},
+                    onRunStage = {},
+                    onSkipStage = {},
+                    onOpenStudioStage = {},
+                    onSaveExportAs = {},
+                    onShareExport = {}
+                )
+            }
+        }
+        composeRule.onNodeWithTag("walkthrough_run_all_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("walkthrough_concept_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("walkthrough_step_pill_1").assertIsDisplayed()
+        composeRule.onNodeWithTag("walkthrough_stepper_row")
+            .performScrollToNode(hasTestTag("walkthrough_step_pill_8"))
+        composeRule.onNodeWithTag("walkthrough_step_pill_8").assertIsDisplayed()
     }
 }

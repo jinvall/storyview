@@ -19,11 +19,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.FileOpen
 import androidx.compose.material.icons.filled.MovieCreation
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -56,7 +58,8 @@ import kotlin.math.roundToInt
 @Composable
 fun StoryEditorScreen(
     viewModel: StudioViewModel,
-    onStoryboardReady: () -> Unit
+    onStoryboardReady: () -> Unit,
+    onOpenWalkthrough: () -> Unit = {}
 ) {
     val context = LocalContext.current
     val bundle by viewModel.bundle.collectAsStateWithLifecycle()
@@ -111,33 +114,49 @@ fun StoryEditorScreen(
         }
 
         item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { showExpandDialog = true },
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("expand_concept_button")
-                ) {
-                    Icon(Icons.Default.AutoAwesome, contentDescription = null)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Expand Concept")
-                }
-                OutlinedButton(
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilledTonalButton(
                     onClick = {
-                        importLauncher.launch(arrayOf("text/plain", "application/pdf", "*/*"))
+                        viewModel.updateProject(currentEditedProject())
+                        onOpenWalkthrough()
                     },
                     modifier = Modifier
-                        .weight(1f)
+                        .fillMaxWidth()
                         .height(48.dp)
-                        .testTag("import_into_editor_button")
+                        .testTag("story_open_walkthrough_button")
                 ) {
-                    Icon(Icons.Default.FileOpen, contentDescription = null)
+                    Icon(Icons.Default.PlayArrow, contentDescription = null)
                     Spacer(Modifier.width(6.dp))
-                    Text("Import File")
+                    Text("Live Walkthrough (Concept -> Export)")
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { showExpandDialog = true },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("expand_concept_button")
+                    ) {
+                        Icon(Icons.Default.AutoAwesome, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Expand Concept")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            importLauncher.launch(arrayOf("text/plain", "application/pdf", "*/*"))
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("import_into_editor_button")
+                    ) {
+                        Icon(Icons.Default.FileOpen, contentDescription = null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("Import File")
+                    }
                 }
             }
         }
