@@ -57,6 +57,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.material3.TextButton
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.credentials.ClearCredentialStateRequest
@@ -78,14 +79,20 @@ import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "Auth"
-private const val AUTO_SIGN_IN_TIMEOUT_MS = 2_500L
+private const val AUTO_SIGN_IN_TIMEOUT_MS = 1_500L
+private const val INTERACTIVE_CREDENTIAL_TIMEOUT_MS = 25_000L
+private const val FIREBASE_EXCHANGE_TIMEOUT_MS = 15_000L
 
 private tailrec fun Context?.findActivity(): Activity? = when (this) {
     is Activity -> this
@@ -99,21 +106,21 @@ fun attemptAutoSignIn(
     onAuthSuccess: () -> Unit,
     onUnauthenticated: () -> Unit,
     scope: CoroutineScope
-) {
+): Job? {
     val existingUser = runCatching { Firebase.auth.currentUser }.getOrNull()
     if (existingUser != null) {
         onAuthSuccess()
-        return
+        return null
     }
     val activity = context.findActivity() ?: run {
         onUnauthenticated()
-        return
+        return null
     }
     val clientId = try {
         context.getString(R.string.default_web_client_id)
     } catch (_: Exception) {
         onUnauthenticated()
-        return
+        return null
     }
     val googleIdOption = GetGoogleIdOption.Builder()
         .setFilterByAuthorizedAccounts(true)
@@ -124,7 +131,7 @@ fun attemptAutoSignIn(
         .addCredentialOption(googleIdOption)
         .build()
 
-    scope.launch {
+    return scope.launch {
         try {
             val response = withTimeoutOrNull(AUTO_SIGN_IN_TIMEOUT_MS) {
                 credentialManager.getCredential(activity, request)
@@ -132,7 +139,12 @@ fun attemptAutoSignIn(
             val cred = response?.credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                withTimeoutOrNull(FIREBASE_EXCHANGE_TIMEOUT_MS) {
+                    Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                } ?: run {
+                    onUnauthenticated()
+                    return@launch
+                }
                 onAuthSuccess()
             } else {
                 onUnauthenticated()
@@ -188,33 +200,53 @@ fun onGoogleSignInClicked(
     onAuthSuccess: () -> Unit,
     onAuthError: (String) -> Unit,
     scope: CoroutineScope,
-    onAuthCancelled: (String?) -> Unit = {}
-) {
+    onAuthCancelled: (String?) -> Unit = {},
+    priorAutoSignInJob: Job? = null,
+    onStatusUpdate: (String) -> Unit = {}
+): Job? {
     val activity = context.findActivity() ?: run {
         onAuthError("Unable to launch Google Sign-In without an Activity context.")
-        return
+        return null
     }
     val clientId = try {
         context.getString(R.string.default_web_client_id)
     } catch (_: Exception) {
         onAuthError("Google Sign-In configuration missing: default_web_client_id not found.")
-        return
+        return null
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
     val request = GetCredentialRequest.Builder()
         .addCredentialOption(signInOption)
         .build()
 
-    scope.launch {
+    return scope.launch {
+        var currentStage = "Opening Google account picker…"
         try {
-            val cred = credentialManager.getCredential(activity, request).credential
+            if (priorAutoSignInJob?.isActive == true) {
+                priorAutoSignInJob.cancelAndJoin()
+            }
+            onStatusUpdate(currentStage)
+            val cred = withTimeout(INTERACTIVE_CREDENTIAL_TIMEOUT_MS) {
+                credentialManager.getCredential(activity, request)
+            }.credential
+
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                currentStage = "Signing in with Firebase Auth…"
+                onStatusUpdate(currentStage)
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
-                Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                withTimeout(FIREBASE_EXCHANGE_TIMEOUT_MS) {
+                    Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
+                }
                 onAuthSuccess()
             } else {
                 onAuthError("Unexpected credential type returned: ${cred.type}")
             }
+        } catch (e: TimeoutCancellationException) {
+            Log.e(TAG, "Google Sign-In timed out at stage: $currentStage", e)
+            val diag = formatSigningDiagnostics(context)
+            onAuthError(
+                "Sign-in timed out while: $currentStage\nCheck that Google Play Services is active, a Google account is signed in on the device/emulator, and internet access is working.\n$diag"
+            )
         } catch (e: GetCredentialCancellationException) {
             Log.w(TAG, "Google Sign-In cancelled or dismissed: ${e.message}", e)
             val diag = formatSigningDiagnostics(context)
@@ -246,9 +278,9 @@ fun onGoogleSignInClicked(
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            Log.e(TAG, "Google Sign-In failed", e)
+            Log.e(TAG, "Google Sign-In failed at stage: $currentStage", e)
             val diag = formatSigningDiagnostics(context)
-            onAuthError("${e::class.java.simpleName}: ${e.localizedMessage ?: "Sign in failed."}\n$diag")
+            onAuthError("${e::class.java.simpleName} ($currentStage): ${e.localizedMessage ?: "Sign in failed."}\n$diag")
         }
     }
 }
@@ -275,16 +307,20 @@ fun signOut(
 @Composable
 fun AuthScreen(onAuthSuccess: () -> Unit) {
     val context = LocalContext.current
+    val activityContext = remember(context) { context.findActivity() ?: context }
     val scope = rememberCoroutineScope()
-    val credentialManager = remember(context) { CredentialManager.create(context) }
+    val credentialManager = remember(activityContext) { CredentialManager.create(activityContext) }
 
     var checkingSession by remember { mutableStateOf(true) }
     var isLoading by remember { mutableStateOf(false) }
+    var loadingStage by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var autoSignInJob by remember { mutableStateOf<Job?>(null) }
+    var activeSignInJob by remember { mutableStateOf<Job?>(null) }
 
     LaunchedEffect(Unit) {
-        attemptAutoSignIn(
-            context = context,
+        autoSignInJob = attemptAutoSignIn(
+            context = activityContext,
             credentialManager = credentialManager,
             onAuthSuccess = {
                 checkingSession = false
@@ -419,24 +455,33 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                             onClick = {
                                 checkingSession = false
                                 errorMessage = null
+                                loadingStage = "Opening Google account picker…"
                                 isLoading = true
-                                onGoogleSignInClicked(
-                                    context = context,
+                                activeSignInJob?.cancel()
+                                activeSignInJob = onGoogleSignInClicked(
+                                    context = activityContext,
                                     credentialManager = credentialManager,
                                     onAuthSuccess = {
                                         isLoading = false
+                                        loadingStage = ""
                                         onAuthSuccess()
                                     },
                                     onAuthError = { msg ->
                                         isLoading = false
+                                        loadingStage = ""
                                         errorMessage = msg
                                     },
                                     scope = scope,
                                     onAuthCancelled = { msg ->
                                         isLoading = false
+                                        loadingStage = ""
                                         if (!msg.isNullOrBlank()) {
                                             errorMessage = msg
                                         }
+                                    },
+                                    priorAutoSignInJob = autoSignInJob,
+                                    onStatusUpdate = { stage ->
+                                        loadingStage = stage
                                     }
                                 )
                             },
@@ -467,7 +512,33 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                             }
                         }
 
-                        if (checkingSession && !isLoading) {
+                        if (isLoading) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                if (loadingStage.isNotBlank()) {
+                                    Text(
+                                        text = loadingStage,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                                TextButton(
+                                    onClick = {
+                                        activeSignInJob?.cancel()
+                                        activeSignInJob = null
+                                        isLoading = false
+                                        loadingStage = ""
+                                        errorMessage = "Sign-in cancelled.\n${formatSigningDiagnostics(activityContext)}"
+                                    }
+                                ) {
+                                    Text("Cancel Sign-In")
+                                }
+                            }
+                        } else if (checkingSession) {
                             Text(
                                 text = stringResource(R.string.auth_checking),
                                 style = MaterialTheme.typography.labelSmall,
