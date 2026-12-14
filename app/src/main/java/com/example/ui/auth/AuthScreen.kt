@@ -36,6 +36,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -76,6 +77,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential.Companion.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
 import com.google.firebase.Firebase
 import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.auth.OAuthProvider
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -91,7 +93,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "Auth"
 private const val AUTO_SIGN_IN_TIMEOUT_MS = 1_500L
-private const val INTERACTIVE_CREDENTIAL_TIMEOUT_MS = 25_000L
+private const val INTERACTIVE_CREDENTIAL_TIMEOUT_MS = 15_000L
 private const val FIREBASE_EXCHANGE_TIMEOUT_MS = 15_000L
 
 private tailrec fun Context?.findActivity(): Activity? = when (this) {
@@ -281,6 +283,44 @@ fun onGoogleSignInClicked(
             Log.e(TAG, "Google Sign-In failed at stage: $currentStage", e)
             val diag = formatSigningDiagnostics(context)
             onAuthError("${e::class.java.simpleName} ($currentStage): ${e.localizedMessage ?: "Sign in failed."}\n$diag")
+        }
+    }
+}
+
+fun onGoogleBrowserSignInClicked(
+    context: Context,
+    onAuthSuccess: () -> Unit,
+    onAuthError: (String) -> Unit,
+    scope: CoroutineScope,
+    priorAutoSignInJob: Job? = null,
+    onStatusUpdate: (String) -> Unit = {}
+): Job? {
+    val activity = context.findActivity() ?: run {
+        onAuthError("Unable to launch Google browser sign-in without an Activity context.")
+        return null
+    }
+    return scope.launch {
+        try {
+            if (priorAutoSignInJob?.isActive == true) {
+                priorAutoSignInJob.cancelAndJoin()
+            }
+            onStatusUpdate("Opening Google sign-in in browser…")
+            val provider = OAuthProvider.newBuilder("google.com")
+                .addCustomParameter("prompt", "select_account")
+                .build()
+            val pending = Firebase.auth.pendingAuthResult
+            if (pending != null) {
+                pending.await()
+            } else {
+                Firebase.auth.startActivityForSignInWithProvider(activity, provider).await()
+            }
+            onAuthSuccess()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Browser Google Sign-In failed", e)
+            val diag = formatSigningDiagnostics(context)
+            onAuthError("${e::class.java.simpleName}: ${e.localizedMessage ?: "Browser sign-in failed."}\n$diag")
         }
     }
 }
@@ -538,14 +578,54 @@ fun AuthScreen(onAuthSuccess: () -> Unit) {
                                     Text("Cancel Sign-In")
                                 }
                             }
-                        } else if (checkingSession) {
-                            Text(
-                                text = stringResource(R.string.auth_checking),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                        } else {
+                            if (checkingSession) {
+                                Text(
+                                    text = stringResource(R.string.auth_checking),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = {
+                                    checkingSession = false
+                                    errorMessage = null
+                                    loadingStage = "Opening Google sign-in in browser…"
+                                    isLoading = true
+                                    activeSignInJob?.cancel()
+                                    activeSignInJob = onGoogleBrowserSignInClicked(
+                                        context = activityContext,
+                                        onAuthSuccess = {
+                                            isLoading = false
+                                            loadingStage = ""
+                                            onAuthSuccess()
+                                        },
+                                        onAuthError = { msg ->
+                                            isLoading = false
+                                            loadingStage = ""
+                                            errorMessage = msg
+                                        },
+                                        scope = scope,
+                                        priorAutoSignInJob = autoSignInJob,
+                                        onStatusUpdate = { stage ->
+                                            loadingStage = stage
+                                        }
+                                    )
+                                },
+                                enabled = !isLoading,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("google_browser_sign_in_button")
+                            ) {
+                                Text(
+                                    text = "Sign in with Google (Browser Fallback)",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
                         }
 
                         Text(
